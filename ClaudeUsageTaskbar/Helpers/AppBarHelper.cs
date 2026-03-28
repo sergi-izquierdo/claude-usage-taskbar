@@ -48,7 +48,7 @@ public static class AppBarHelper
     private static uint _callbackMsg;
     private static bool _registered;
 
-    public static void Register(Window window, double desiredWidth)
+    public static void Register(Window window, double desiredWidth, bool dockLeft = false)
     {
         var hwndSource = (HwndSource)PresentationSource.FromVisual(window);
         if (hwndSource == null) return;
@@ -66,10 +66,10 @@ public static class AppBarHelper
         SHAppBarMessage(ABM_NEW, ref abd);
         _registered = true;
 
-        SetPosition(window, desiredWidth);
+        SetPosition(window, desiredWidth, dockLeft);
     }
 
-    public static void SetPosition(Window window, double desiredWidth)
+    public static void SetPosition(Window window, double desiredWidth, bool dockLeft = false)
     {
         if (!_registered) return;
 
@@ -79,6 +79,7 @@ public static class AppBarHelper
         var hwnd = hwndSource.Handle;
         var dpi = hwndSource.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
         var widthPx = (int)(desiredWidth * dpi);
+        var heightPx = (int)(48 * dpi);
 
         // Use Win32 to get the primary monitor's full dimensions in pixels
         int screenWidthPx = GetSystemMetrics(SM_CXSCREEN);
@@ -88,14 +89,22 @@ public static class AppBarHelper
         {
             cbSize = Marshal.SizeOf<APPBARDATA>(),
             hWnd = hwnd,
-            uEdge = ABE_RIGHT,
-            rc = new RECT
-            {
-                Left = screenWidthPx - widthPx,
-                Top = screenHeightPx - (int)(48 * dpi),
-                Right = screenWidthPx,
-                Bottom = screenHeightPx,
-            },
+            uEdge = dockLeft ? (uint)ABE_LEFT : (uint)ABE_RIGHT,
+            rc = dockLeft
+                ? new RECT
+                {
+                    Left = 0,
+                    Top = screenHeightPx - heightPx,
+                    Right = widthPx,
+                    Bottom = screenHeightPx,
+                }
+                : new RECT
+                {
+                    Left = screenWidthPx - widthPx,
+                    Top = screenHeightPx - heightPx,
+                    Right = screenWidthPx,
+                    Bottom = screenHeightPx,
+                },
         };
 
         SHAppBarMessage(ABM_QUERYPOS, ref abd);

@@ -14,6 +14,7 @@ public partial class AppBarWindow : Window
     private FlyoutWindow? _flyout;
 
     public FlyoutViewModel? FlyoutViewModel { get; set; }
+    public TaskbarPosition DockPosition { get; set; } = TaskbarPosition.Right;
 
     public AppBarWindow(AppBarViewModel viewModel)
     {
@@ -31,13 +32,14 @@ public partial class AppBarWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         var width = AppBarViewModel.WidthForMode(_viewModel.DisplayMode);
-        AppBarHelper.Register(this, width);
+        AppBarHelper.Register(this, width, DockPosition == TaskbarPosition.Left);
         UpdateBars();
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         AppBarHelper.Unregister(this);
+        Application.Current.Shutdown();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -46,7 +48,7 @@ public partial class AppBarWindow : Window
         {
             ApplyDisplayMode(_viewModel.DisplayMode);
             var width = AppBarViewModel.WidthForMode(_viewModel.DisplayMode);
-            AppBarHelper.SetPosition(this, width);
+            AppBarHelper.SetPosition(this, width, DockPosition == TaskbarPosition.Left);
         }
 
         if (e.PropertyName == nameof(AppBarViewModel.SessionPercent) ||

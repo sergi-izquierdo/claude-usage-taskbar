@@ -10,6 +10,8 @@ public partial class FlyoutViewModel : ObservableObject
 {
     [ObservableProperty] private int _sessionPercent;
     [ObservableProperty] private int _dailyPercent;
+    [ObservableProperty] private double _sessionUtilization;
+    [ObservableProperty] private double _dailyUtilization;
     [ObservableProperty] private string _sessionResetText = "–";
     [ObservableProperty] private string _dailyResetText = "–";
     [ObservableProperty] private string _tierName = "–";
@@ -35,6 +37,8 @@ public partial class FlyoutViewModel : ObservableObject
     {
         SessionPercent = (int)(snapshot.SessionUtilization * 100);
         DailyPercent = (int)(snapshot.DailyUtilization * 100);
+        SessionUtilization = snapshot.SessionUtilization;
+        DailyUtilization = snapshot.DailyUtilization;
         TierName = snapshot.TierName ?? "–";
 
         if (snapshot.SessionResetAt != null)

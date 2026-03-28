@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using ClaudeUsageTaskbar.Helpers;
 using ClaudeUsageTaskbar.Models;
 using ClaudeUsageTaskbar.Services;
 using ClaudeUsageTaskbar.ViewModels;
@@ -57,9 +58,19 @@ public partial class App : Application
 
         _flyoutVm.LoadHistory(_usageCache.GetHistory());
 
+        // Apply initial theme and listen for system changes
+        ApplyTheme(settings.Theme);
+        ThemeHelper.ListenForThemeChanges(isDark =>
+        {
+            if (_settingsService.Load().Theme == ThemeMode.FollowSystem)
+                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                    isDark ? Wpf.Ui.Appearance.ApplicationTheme.Dark : Wpf.Ui.Appearance.ApplicationTheme.Light);
+        });
+
         // Show AppBar
         _appBarWindow = new AppBarWindow(_appBarVm);
         _appBarWindow.FlyoutViewModel = _flyoutVm;
+        _appBarWindow.DockPosition = settings.Position;
         _appBarWindow.Show();
 
         // Check session and start polling or show login
@@ -158,10 +169,32 @@ public partial class App : Application
                 _appBarVm.DisplayMode = vm.DisplayMode;
             if (e.PropertyName == nameof(SettingsViewModel.PollIntervalSeconds))
                 StartPolling(); // Restart with new interval
+            if (e.PropertyName == nameof(SettingsViewModel.Theme))
+                ApplyTheme(vm.Theme);
+            if (e.PropertyName == nameof(SettingsViewModel.Position))
+            {
+                _appBarWindow.DockPosition = vm.Position;
+                AppBarHelper.SetPosition(_appBarWindow,
+                    AppBarViewModel.WidthForMode(_appBarVm.DisplayMode),
+                    vm.Position == TaskbarPosition.Left);
+            }
         };
 
         var win = new SettingsWindow(vm);
         win.ShowDialog();
+    }
+
+    private void ApplyTheme(ThemeMode mode)
+    {
+        var theme = mode switch
+        {
+            ThemeMode.Dark => Wpf.Ui.Appearance.ApplicationTheme.Dark,
+            ThemeMode.Light => Wpf.Ui.Appearance.ApplicationTheme.Light,
+            _ => ThemeHelper.IsSystemDarkTheme()
+                ? Wpf.Ui.Appearance.ApplicationTheme.Dark
+                : Wpf.Ui.Appearance.ApplicationTheme.Light,
+        };
+        Wpf.Ui.Appearance.ApplicationThemeManager.Apply(theme);
     }
 
     protected override void OnExit(ExitEventArgs e)
