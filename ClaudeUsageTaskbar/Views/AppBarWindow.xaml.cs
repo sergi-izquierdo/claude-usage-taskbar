@@ -11,6 +11,9 @@ namespace ClaudeUsageTaskbar.Views;
 public partial class AppBarWindow : Window
 {
     private readonly AppBarViewModel _viewModel;
+    private FlyoutWindow? _flyout;
+
+    public FlyoutViewModel? FlyoutViewModel { get; set; }
 
     public AppBarWindow(AppBarViewModel viewModel)
     {
@@ -76,9 +79,18 @@ public partial class AppBarWindow : Window
 
     private void OnWidgetClick(object sender, MouseButtonEventArgs e)
     {
-        // TODO: Open FlyoutWindow (Task 13)
-        // FlyoutWindow will be wired up after it's created in Task 13.
-        // var flyout = new FlyoutWindow(_viewModel);
-        // flyout.Show();
+        if (_flyout != null && _flyout.IsVisible)
+        {
+            _flyout.Close();
+            _flyout = null;
+            return;
+        }
+
+        _flyout = new FlyoutWindow();
+        if (FlyoutViewModel != null)
+            _flyout.DataContext = FlyoutViewModel;
+        _flyout.Left = Left;
+        _flyout.Top = Top - 420 - 8;
+        _flyout.Show();
     }
 }
