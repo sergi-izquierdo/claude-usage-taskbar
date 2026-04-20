@@ -30,10 +30,10 @@ public class UsageDataTests
     public void AppSettings_Defaults_AreCorrect()
     {
         var settings = new AppSettings();
-        Assert.Equal(DisplayMode.CompactBars, settings.DisplayMode);
+        Assert.True(settings.CompactMode);
         Assert.Equal(60, settings.PollIntervalSeconds);
         Assert.False(settings.StartOnLogin);
-        Assert.Equal(TaskbarPosition.Right, settings.Position);
+        Assert.False(settings.AlwaysOnTop);
         Assert.Equal(ThemeMode.FollowSystem, settings.Theme);
     }
 }

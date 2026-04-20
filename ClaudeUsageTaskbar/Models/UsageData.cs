@@ -5,11 +5,9 @@ namespace ClaudeUsageTaskbar.Models;
 
 public enum UsageLevel { Green, Yellow, Red }
 
-public enum DisplayMode { Minimal, CompactBars, Rich }
-
-public enum TaskbarPosition { Left, Right }
-
 public enum ThemeMode { FollowSystem, Dark, Light }
+
+public enum ChartRange { Session, Day, Week }
 
 public class UsageSnapshot
 {
@@ -31,20 +29,29 @@ public class UsageSnapshot
 /// <summary>Raw JSON response from claude.ai/api/organizations/{orgId}/usage</summary>
 public class ClaudeUsageResponse
 {
-    [JsonPropertyName("sessionUtilization")]
-    public double SessionUtilization { get; set; }
+    [JsonPropertyName("five_hour")]
+    public UsageBucket? FiveHour { get; set; }
 
-    [JsonPropertyName("dailyUtilization")]
-    public double DailyUtilization { get; set; }
+    [JsonPropertyName("seven_day")]
+    public UsageBucket? SevenDay { get; set; }
 
-    [JsonPropertyName("sessionResetAt")]
-    public string? SessionResetAt { get; set; }
+    [JsonPropertyName("seven_day_sonnet")]
+    public UsageBucket? SevenDaySonnet { get; set; }
 
-    [JsonPropertyName("dailyResetAt")]
-    public string? DailyResetAt { get; set; }
+    [JsonPropertyName("seven_day_opus")]
+    public UsageBucket? SevenDayOpus { get; set; }
 
     [JsonPropertyName("tierName")]
     public string? TierName { get; set; }
+}
+
+public class UsageBucket
+{
+    [JsonPropertyName("utilization")]
+    public double Utilization { get; set; }
+
+    [JsonPropertyName("resets_at")]
+    public string? ResetsAt { get; set; }
 }
 
 /// <summary>Raw JSON response from claude.ai/api/organizations</summary>

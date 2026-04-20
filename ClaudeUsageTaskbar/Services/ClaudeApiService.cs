@@ -29,13 +29,16 @@ public class ClaudeApiService
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
     }
 
-    public async Task<UsageFetchResult> FetchUsageAsync(string orgId, string sessionCookie)
+    public async Task<UsageFetchResult> FetchUsageAsync(string orgId, string sessionCookie, string? allCookies = null)
     {
         try
         {
             var url = $"{BaseUrl}/api/organizations/{orgId}/usage";
             var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("Cookie", $"sessionKey={sessionCookie}");
+            request.Headers.Add("Cookie", allCookies ?? $"sessionKey={sessionCookie}");
+            request.Headers.Add("Accept", "application/json");
+            request.Headers.Add("Referer", $"{BaseUrl}/");
+            request.Headers.Add("Origin", BaseUrl);
 
             var response = await _http.SendAsync(request);
 
@@ -52,10 +55,10 @@ public class ClaudeApiService
 
             var snapshot = new UsageSnapshot
             {
-                SessionUtilization = data.SessionUtilization,
-                DailyUtilization = data.DailyUtilization,
-                SessionResetAt = ParseTimestamp(data.SessionResetAt),
-                DailyResetAt = ParseTimestamp(data.DailyResetAt),
+                SessionUtilization = (data.FiveHour?.Utilization ?? 0) / 100.0,
+                DailyUtilization = (data.SevenDay?.Utilization ?? 0) / 100.0,
+                SessionResetAt = ParseTimestamp(data.FiveHour?.ResetsAt),
+                DailyResetAt = ParseTimestamp(data.SevenDay?.ResetsAt),
                 TierName = data.TierName,
                 Timestamp = DateTimeOffset.UtcNow,
             };
@@ -72,23 +75,41 @@ public class ClaudeApiService
         }
     }
 
-    public async Task<List<ClaudeOrganization>?> FetchOrganizationsAsync(string sessionCookie)
+    public async Task<List<ClaudeOrganization>?> FetchOrganizationsAsync(string sessionCookie, string? allCookies = null)
     {
         try
         {
             var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/api/organizations");
-            request.Headers.Add("Cookie", $"sessionKey={sessionCookie}");
+            request.Headers.Add("Cookie", allCookies ?? $"sessionKey={sessionCookie}");
+            request.Headers.Add("Accept", "application/json");
+            request.Headers.Add("Referer", $"{BaseUrl}/");
+            request.Headers.Add("Origin", BaseUrl);
 
             var response = await _http.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
             var json = await response.Content.ReadAsStringAsync();
+            System.Diagnostics.Debug.WriteLine($"[API] /api/organizations status={response.StatusCode} body={json[..Math.Min(500, json.Length)]}");
+            LogToFile($"/api/organizations status={response.StatusCode} body={json[..Math.Min(500, json.Length)]}");
+
+            response.EnsureSuccessStatusCode();
             return JsonSerializer.Deserialize<List<ClaudeOrganization>>(json);
         }
-        catch
+        catch (Exception ex)
         {
+            LogToFile($"/api/organizations EXCEPTION: {ex.Message}");
             return null;
         }
+    }
+
+    private static void LogToFile(string msg)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "claude-usage-taskbar", "debug.log");
+            System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] [API] {msg}\n");
+        }
+        catch { }
     }
 
     private static DateTimeOffset? ParseTimestamp(string? value)

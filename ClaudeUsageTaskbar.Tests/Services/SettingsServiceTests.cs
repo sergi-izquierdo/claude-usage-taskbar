@@ -26,7 +26,7 @@ public class SettingsServiceTests : IDisposable
     public void Load_WhenNoFile_ReturnsDefaults()
     {
         var settings = _service.Load();
-        Assert.Equal(DisplayMode.CompactBars, settings.DisplayMode);
+        Assert.True(settings.CompactMode);
         Assert.Equal(60, settings.PollIntervalSeconds);
     }
 
@@ -35,20 +35,20 @@ public class SettingsServiceTests : IDisposable
     {
         var settings = new AppSettings
         {
-            DisplayMode = DisplayMode.Rich,
+            CompactMode = false,
             PollIntervalSeconds = 30,
             StartOnLogin = true,
-            Position = TaskbarPosition.Left,
+            AlwaysOnTop = true,
             Theme = ThemeMode.Dark,
         };
 
         _service.Save(settings);
         var loaded = _service.Load();
 
-        Assert.Equal(DisplayMode.Rich, loaded.DisplayMode);
+        Assert.False(loaded.CompactMode);
         Assert.Equal(30, loaded.PollIntervalSeconds);
         Assert.True(loaded.StartOnLogin);
-        Assert.Equal(TaskbarPosition.Left, loaded.Position);
+        Assert.True(loaded.AlwaysOnTop);
         Assert.Equal(ThemeMode.Dark, loaded.Theme);
     }
 
@@ -57,6 +57,6 @@ public class SettingsServiceTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_tempDir, "settings.json"), "not json{{{");
         var settings = _service.Load();
-        Assert.Equal(DisplayMode.CompactBars, settings.DisplayMode);
+        Assert.True(settings.CompactMode);
     }
 }

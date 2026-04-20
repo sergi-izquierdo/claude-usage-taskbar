@@ -1,99 +1,278 @@
 <Window x:Class="ClaudeUsageTaskbar.Views.FlyoutWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:ClaudeUsageTaskbar.Views"
         xmlns:converters="clr-namespace:ClaudeUsageTaskbar.Converters"
+        xmlns:models="clr-namespace:ClaudeUsageTaskbar.Models"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="Claude Usage"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
-        Topmost="True"
         ResizeMode="NoResize"
-        Width="320" Height="420"
+        SizeToContent="Height"
+        Width="400"
         Deactivated="OnDeactivated">
     <Window.Resources>
-        <converters:PercentToHeightConverter x:Key="PercentToHeight" />
-        <converters:UsageColorConverter x:Key="UsageColor" />
+        <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <converters:UsageColorConverter x:Key="UsageColor" />
+            <converters:EnumToBoolConverter x:Key="EnumToBoolConverter" />
+
+            <!-- Header button style -->
+        <Style x:Key="HeaderBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="4" Padding="2">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Section label style -->
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- Percentage value style -->
+        <Style x:Key="PercentValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+
+        <!-- Detail label style -->
+        <Style x:Key="DetailLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="9" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="DetailValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+
+        <!-- Chart range pill button -->
+        <Style x:Key="ChartRangeBtn" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="3"
+                                Padding="6,2" Margin="1,0">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#7C3AED" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True" />
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="#6D28D9" />
+                                <Setter Property="Foreground" Value="White" />
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        </ResourceDictionary>
     </Window.Resources>
+
     <Border CornerRadius="12"
             BorderThickness="1"
-            BorderBrush="#20FFFFFF"
-            Background="#F0202020"
-            Padding="16">
+            BorderBrush="{DynamicResource ControlElevationBorderBrush}"
+            Background="{DynamicResource ApplicationBackgroundBrush}"
+            Padding="16,12">
         <StackPanel>
             <!-- Header -->
-            <TextBlock Text="Claude Usage" FontSize="16" FontWeight="SemiBold"
-                       Foreground="White" Margin="0,0,0,12" />
-
-            <!-- Session gauge -->
-            <DockPanel Margin="0,0,0,8">
-                <TextBlock Text="Session" Foreground="#888" FontSize="12" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding SessionPercent, StringFormat={}{0}%}"
-                           HorizontalAlignment="Right" FontWeight="SemiBold"
-                           Foreground="White" FontSize="14" />
-            </DockPanel>
-            <ProgressBar Value="{Binding SessionPercent}" Maximum="100" Height="8"
-                         Foreground="{Binding SessionUtilization, Converter={StaticResource UsageColor}}"
-                         Background="#15FFFFFF"
-                         Margin="0,0,0,4" />
-            <TextBlock Text="{Binding SessionResetText}" Foreground="#666" FontSize="10"
-                       Margin="0,0,0,12" />
-
-            <!-- Daily gauge -->
-            <DockPanel Margin="0,0,0,8">
-                <TextBlock Text="Daily" Foreground="#888" FontSize="12" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding DailyPercent, StringFormat={}{0}%}"
-                           HorizontalAlignment="Right" FontWeight="SemiBold"
-                           Foreground="White" FontSize="14" />
-            </DockPanel>
-            <ProgressBar Value="{Binding DailyPercent}" Maximum="100" Height="8"
-                         Foreground="{Binding DailyUtilization, Converter={StaticResource UsageColor}}"
-                         Background="#15FFFFFF"
-                         Margin="0,0,0,4" />
-            <TextBlock Text="{Binding DailyResetText}" Foreground="#666" FontSize="10"
-                       Margin="0,0,0,16" />
-
-            <!-- Account info -->
-            <Border BorderThickness="0,1,0,0" BorderBrush="#15FFFFFF" Padding="0,12,0,12">
-                <StackPanel>
-                    <DockPanel>
-                        <TextBlock Text="Plan" Foreground="#888" FontSize="11" />
-                        <TextBlock Text="{Binding TierName}" HorizontalAlignment="Right"
-                                   Foreground="#C4A6FF" FontWeight="Medium" FontSize="11" />
-                    </DockPanel>
+            <DockPanel Margin="0,0,0,10">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left"
+                            VerticalAlignment="Center">
+                    <Ellipse Width="18" Height="18" Margin="0,0,8,0">
+                        <Ellipse.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#D97706" Offset="0" />
+                                <GradientStop Color="#B45309" Offset="1" />
+                            </LinearGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <TextBlock Text="Claude Usage" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
-            </Border>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right"
+                            HorizontalAlignment="Right">
+                    <Button Content="&#x2699;" Style="{StaticResource HeaderBtn}"
+                            Command="{Binding OpenSettingsCommand}" ToolTip="Settings" />
+                    <Button x:Name="ExpandBtn" Content="&#x2195;" Style="{StaticResource HeaderBtn}"
+                            Command="{Binding ToggleExpandedCommand}" ToolTip="Expand/Collapse" />
+                    <Button Content="&#x2715;" Style="{StaticResource HeaderBtn}"
+                            Click="OnCloseClick" ToolTip="Close" />
+                </StackPanel>
+            </DockPanel>
 
-            <!-- 7-day history -->
-            <TextBlock Text="7-Day History" Foreground="#888" FontSize="11"
-                       Margin="0,8,0,6" />
-            <ItemsControl ItemsSource="{Binding UsageHistory}" Height="60">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Columns="7" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom">
-                            <Border Width="16" Background="#4CC38A" CornerRadius="2,2,0,0"
-                                    Height="{Binding DailyPercent, Converter={StaticResource PercentToHeight}}"
-                                    VerticalAlignment="Bottom" Margin="1,0" />
-                            <TextBlock Text="{Binding Date}" FontSize="8" Foreground="#555"
-                                       HorizontalAlignment="Center" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- ===== COMPACT VIEW (always visible) ===== -->
 
-            <!-- Quick actions -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                <Button Content="Re-login" Command="{Binding ReLoginCommand}"
-                        FontSize="11" Margin="0,0,8,0" Padding="10,4" />
-                <Button Content="Settings" Command="{Binding OpenSettingsCommand}"
-                        FontSize="11" Margin="0,0,8,0" Padding="10,4" />
-                <Button Content="Quit" Command="{Binding QuitCommand}"
-                        FontSize="11" Padding="10,4" />
+            <!-- Session row -->
+            <DockPanel Margin="0,0,0,4">
+                <TextBlock Text="SESSION" Style="{StaticResource SectionLabel}" Width="62" />
+                <TextBlock Text="{Binding SessionPercent, StringFormat={}{0}%}"
+                           Style="{StaticResource PercentValue}" DockPanel.Dock="Right"
+                           Width="40" />
+                <ProgressBar Value="{Binding SessionPercent}"
+                             Foreground="{Binding SessionUtilization, Converter={StaticResource UsageColor}}"
+                             Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                             Margin="6,0" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Weekly row -->
+            <DockPanel Margin="0,4,0,0">
+                <TextBlock Text="WEEKLY" Style="{StaticResource SectionLabel}" Width="62" />
+                <TextBlock Text="{Binding WeeklyPercent, StringFormat={}{0}%}"
+                           Style="{StaticResource PercentValue}" DockPanel.Dock="Right"
+                           Width="40" />
+                <ProgressBar Value="{Binding WeeklyPercent}"
+                             Foreground="{Binding WeeklyUtilization, Converter={StaticResource UsageColor}}"
+                             Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                             Margin="6,0" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- ===== EXPANDED VIEW ===== -->
+            <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
+                        Margin="0,16,0,0">
+
+                <!-- Separator -->
+                <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Margin="0,0,0,12" />
+
+                <!-- Detail grid headers -->
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="60" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Style="{StaticResource DetailLabel}"
+                               Text="USED" HorizontalAlignment="Left" Margin="4,0,0,0" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource DetailLabel}" Text="ELAPSED" />
+                    <TextBlock Grid.Column="3" Style="{StaticResource DetailLabel}" Text="RESETS IN" />
+                    <TextBlock Grid.Column="4" Style="{StaticResource DetailLabel}" Text="RESETS AT" />
+                </Grid>
+
+                <!-- Session detail row -->
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="60" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="SESSION" FontSize="11"
+                               FontWeight="SemiBold" Foreground="#8B5CF6"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource DetailValue}"
+                               HorizontalAlignment="Left" Margin="4,0,0,0">
+                        <Run Text="{Binding SessionPercent, Mode=OneWay}" /><Run Text="%" />
+                    </TextBlock>
+                    <TextBlock Grid.Column="2" Text="{Binding SessionElapsedText}"
+                               Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Column="3" Text="{Binding SessionResetText}"
+                               Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Column="4" Text="{Binding SessionResetsAtText}"
+                               Style="{StaticResource DetailValue}" />
+                </Grid>
+
+                <!-- Weekly detail row -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="60" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="WEEKLY" FontSize="11"
+                               FontWeight="SemiBold" Foreground="#A78BFA"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource DetailValue}"
+                               HorizontalAlignment="Left" Margin="4,0,0,0">
+                        <Run Text="{Binding WeeklyPercent, Mode=OneWay}" /><Run Text="%" />
+                    </TextBlock>
+                    <TextBlock Grid.Column="2" Text="{Binding WeeklyElapsedText}"
+                               Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Column="3" Text="{Binding WeeklyResetText}"
+                               Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Column="4" Text="{Binding WeeklyResetsAtText}"
+                               Style="{StaticResource DetailValue}" />
+                </Grid>
+
+                <!-- Chart header with range selector -->
+                <DockPanel Margin="0,0,0,4">
+                    <TextBlock Text="History" FontSize="10"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                               VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right"
+                                HorizontalAlignment="Right">
+                        <RadioButton Content="5h" GroupName="ChartRange"
+                                     Style="{StaticResource ChartRangeBtn}"
+                                     IsChecked="{Binding SelectedChartRange,
+                                                 Converter={StaticResource EnumToBoolConverter},
+                                                 ConverterParameter={x:Static models:ChartRange.Session}}" />
+                        <RadioButton Content="1d" GroupName="ChartRange"
+                                     Style="{StaticResource ChartRangeBtn}"
+                                     IsChecked="{Binding SelectedChartRange,
+                                                 Converter={StaticResource EnumToBoolConverter},
+                                                 ConverterParameter={x:Static models:ChartRange.Day}}" />
+                        <RadioButton Content="7d" GroupName="ChartRange"
+                                     Style="{StaticResource ChartRangeBtn}"
+                                     IsChecked="{Binding SelectedChartRange,
+                                                 Converter={StaticResource EnumToBoolConverter},
+                                                 ConverterParameter={x:Static models:ChartRange.Week}}" />
+                    </StackPanel>
+                </DockPanel>
+                <Border Background="{DynamicResource ControlFillColorDefaultBrush}" CornerRadius="6" Padding="4">
+                    <views:UsageChart x:Name="Chart" Height="180" />
+                </Border>
             </StackPanel>
         </StackPanel>
     </Border>

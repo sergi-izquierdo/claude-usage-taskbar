@@ -21,10 +21,8 @@ public class ClaudeApiServiceTests
     {
         var response = new ClaudeUsageResponse
         {
-            SessionUtilization = 0.72,
-            DailyUtilization = 0.45,
-            SessionResetAt = "2026-03-28T16:00:00Z",
-            DailyResetAt = "2026-03-29T00:00:00Z",
+            FiveHour = new UsageBucket { Utilization = 72.0, ResetsAt = "2026-03-28T16:00:00Z" },
+            SevenDay = new UsageBucket { Utilization = 45.0, ResetsAt = "2026-03-29T00:00:00Z" },
             TierName = "Pro",
         };
 

@@ -2,53 +2,290 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:ClaudeUsageTaskbar.Models"
-        Title="Settings — Claude Usage"
-        Width="400" Height="380"
-        WindowStartupLocation="CenterScreen"
+        xmlns:converters="clr-namespace:ClaudeUsageTaskbar.Converters"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Settings"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
         ResizeMode="NoResize"
-        Background="#1A1A1A">
-    <StackPanel Margin="24">
-        <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold"
-                   Foreground="White" Margin="0,0,0,20" />
+        Width="420" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        MouseLeftButtonDown="OnDragMove">
+    <Window.Resources>
+        <ResourceDictionary>
+            <converters:EnumToBoolConverter x:Key="EnumToBoolConverter" />
 
-        <!-- Display Mode -->
-        <TextBlock Text="Display Mode" Foreground="#888" FontSize="12" Margin="0,0,0,4" />
-        <ComboBox SelectedValue="{Binding DisplayMode}" SelectedValuePath="Tag"
-                  Margin="0,0,0,16">
-            <ComboBoxItem Content="Minimal (text only)" Tag="{x:Static models:DisplayMode.Minimal}" />
-            <ComboBoxItem Content="Compact Bars" Tag="{x:Static models:DisplayMode.CompactBars}" />
-            <ComboBoxItem Content="Rich (bars + timer + tier)" Tag="{x:Static models:DisplayMode.Rich}" />
-        </ComboBox>
+            <!-- Toggle switch style for CheckBox -->
+        <Style x:Key="ToggleSwitch" TargetType="CheckBox">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="40" Height="22" Cursor="Hand">
+                                <Border x:Name="Track" CornerRadius="11"
+                                        Background="{DynamicResource ControlStrongFillColorDefaultBrush}" />
+                                <Ellipse x:Name="Thumb" Width="16" Height="16"
+                                         Fill="White" HorizontalAlignment="Left"
+                                         Margin="3,0,0,0" />
+                            </Grid>
+                            <ContentPresenter Margin="8,0,0,0"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#7C3AED" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
 
-        <!-- Poll Interval -->
-        <TextBlock Foreground="#888" FontSize="12" Margin="0,0,0,4">
-            <Run Text="Poll Interval: " />
-            <Run Text="{Binding PollIntervalSeconds, Mode=OneWay}" />
-            <Run Text="s" />
-        </TextBlock>
-        <Slider Value="{Binding PollIntervalSeconds}" Minimum="30" Maximum="300"
-                TickFrequency="30" IsSnapToTickEnabled="True"
-                Margin="0,0,0,16" />
+        <!-- Theme radio button style -->
+        <Style x:Key="ThemeRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="{DynamicResource ControlFillColorDefaultBrush}" CornerRadius="4"
+                                Padding="12,6" Margin="0,0,2,0">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#7C3AED" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True" />
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="#6D28D9" />
+                                <Setter Property="Foreground" Value="White" />
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <!-- Start on Login -->
-        <CheckBox Content="Start on Windows login"
-                  IsChecked="{Binding StartOnLogin}"
-                  Foreground="White" Margin="0,0,0,16" />
+        <!-- Section label style -->
+        <Style x:Key="SettingsLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
 
-        <!-- Taskbar Position -->
-        <TextBlock Text="Taskbar Position" Foreground="#888" FontSize="12" Margin="0,0,0,4" />
-        <ComboBox SelectedValue="{Binding Position}" SelectedValuePath="Tag"
-                  Margin="0,0,0,16">
-            <ComboBoxItem Content="Right (near system tray)" Tag="{x:Static models:TaskbarPosition.Right}" />
-            <ComboBoxItem Content="Left" Tag="{x:Static models:TaskbarPosition.Left}" />
-        </ComboBox>
+        <!-- Warn input style -->
+        <Style x:Key="WarnInput" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Width" Value="50" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        </ResourceDictionary>
+    </Window.Resources>
 
-        <!-- Theme -->
-        <TextBlock Text="Theme" Foreground="#888" FontSize="12" Margin="0,0,0,4" />
-        <ComboBox SelectedValue="{Binding Theme}" SelectedValuePath="Tag">
-            <ComboBoxItem Content="Follow System" Tag="{x:Static models:ThemeMode.FollowSystem}" />
-            <ComboBoxItem Content="Always Dark" Tag="{x:Static models:ThemeMode.Dark}" />
-            <ComboBoxItem Content="Always Light" Tag="{x:Static models:ThemeMode.Light}" />
-        </ComboBox>
-    </StackPanel>
+    <Border CornerRadius="12"
+            BorderThickness="1"
+            BorderBrush="{DynamicResource ControlElevationBorderBrush}"
+            Background="{DynamicResource ApplicationBackgroundBrush}"
+            Padding="24,16">
+        <StackPanel>
+            <!-- Header -->
+            <DockPanel Margin="0,0,0,8">
+                <TextBlock Text="Settings" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                <Button Content="Done" DockPanel.Dock="Right"
+                        HorizontalAlignment="Right"
+                        Command="{Binding DoneCommand}"
+                        Click="OnDoneClick"
+                        Background="#7C3AED" Foreground="White"
+                        Padding="16,6" FontSize="12" FontWeight="SemiBold"
+                        BorderThickness="0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#6D28D9" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </DockPanel>
+
+            <!-- Disclaimer -->
+            <TextBlock Text="Unofficial tool -- not affiliated with Anthropic."
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontSize="10" HorizontalAlignment="Center"
+                       Margin="0,0,0,16" />
+
+            <!-- Toggle rows - two columns -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Row 0 -->
+                <CheckBox Grid.Row="0" Grid.Column="0" Content="Launch at startup"
+                          IsChecked="{Binding StartOnLogin}"
+                          Style="{StaticResource ToggleSwitch}" Margin="0,0,0,10" />
+                <CheckBox Grid.Row="0" Grid.Column="1" Content="Usage Alerts"
+                          IsChecked="{Binding UsageAlerts}"
+                          Style="{StaticResource ToggleSwitch}" Margin="0,0,0,10" />
+
+                <!-- Row 1 -->
+                <CheckBox Grid.Row="1" Grid.Column="0" Content="Always on top"
+                          IsChecked="{Binding AlwaysOnTop}"
+                          Style="{StaticResource ToggleSwitch}" Margin="0,0,0,10" />
+
+                <!-- Row 2 -->
+                <CheckBox Grid.Row="2" Grid.Column="0" Content="Compact mode"
+                          IsChecked="{Binding CompactMode}"
+                          Style="{StaticResource ToggleSwitch}" Margin="0,0,0,10" />
+            </Grid>
+
+            <!-- Separator -->
+            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Margin="0,0,0,12" />
+
+            <!-- Theme -->
+            <TextBlock Text="Theme" Style="{StaticResource SettingsLabel}" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <RadioButton Content="Dark" Style="{StaticResource ThemeRadio}"
+                             GroupName="Theme"
+                             IsChecked="{Binding Theme, Converter={StaticResource EnumToBoolConverter},
+                                         ConverterParameter={x:Static models:ThemeMode.Dark}}" />
+                <RadioButton Content="Light" Style="{StaticResource ThemeRadio}"
+                             GroupName="Theme"
+                             IsChecked="{Binding Theme, Converter={StaticResource EnumToBoolConverter},
+                                         ConverterParameter={x:Static models:ThemeMode.Light}}" />
+                <RadioButton Content="System" Style="{StaticResource ThemeRadio}"
+                             GroupName="Theme"
+                             IsChecked="{Binding Theme, Converter={StaticResource EnumToBoolConverter},
+                                         ConverterParameter={x:Static models:ThemeMode.FollowSystem}}" />
+            </StackPanel>
+
+            <!-- Warn thresholds -->
+            <TextBlock Text="Warn at" Style="{StaticResource SettingsLabel}" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <Ellipse Width="10" Height="10" Fill="#EAB308" Margin="0,0,6,0"
+                         VerticalAlignment="Center" />
+                <TextBox Text="{Binding WarnAtOrange, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource WarnInput}" />
+                <TextBlock Text="%" Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontSize="12"
+                           VerticalAlignment="Center" Margin="4,0,16,0" />
+                <Ellipse Width="10" Height="10" Fill="#EF4444" Margin="0,0,6,0"
+                         VerticalAlignment="Center" />
+                <TextBox Text="{Binding WarnAtRed, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource WarnInput}" />
+                <TextBlock Text="%" Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontSize="12"
+                           VerticalAlignment="Center" Margin="4,0,12,0" />
+                <Button Content="Test" Command="{Binding TestAlertCommand}"
+                        FontSize="11" Padding="10,4" Cursor="Hand"
+                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    CornerRadius="4" Padding="{TemplateBinding Padding}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    BorderBrush="{TemplateBinding BorderBrush}">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background"
+                                            Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </StackPanel>
+
+            <!-- Monitor -->
+            <TextBlock Text="Monitor" Style="{StaticResource SettingsLabel}" />
+            <ComboBox ItemsSource="{Binding Monitors}"
+                      DisplayMemberPath="Label"
+                      SelectedValuePath="Index"
+                      SelectedValue="{Binding MonitorIndex}"
+                      Margin="0,0,0,12" />
+
+            <!-- Auto-refresh -->
+            <TextBlock Text="Auto-refresh" Style="{StaticResource SettingsLabel}" />
+            <ComboBox ItemsSource="{Binding PollIntervals}"
+                      DisplayMemberPath="Label"
+                      SelectedValuePath="Seconds"
+                      SelectedValue="{Binding PollIntervalSeconds}"
+                      Margin="0,0,0,16" />
+
+            <!-- Separator -->
+            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Margin="0,0,0,12" />
+
+            <!-- Footer -->
+            <DockPanel>
+                <TextBlock Text="{Binding AppVersion, StringFormat=v{0}}"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontSize="10"
+                           VerticalAlignment="Center" />
+                <Button Content="Log Out" DockPanel.Dock="Right"
+                        HorizontalAlignment="Right"
+                        Command="{Binding LogOutCommand}"
+                        Foreground="#EF4444" FontSize="12" FontWeight="SemiBold"
+                        Cursor="Hand" Padding="12,6"
+                        Background="Transparent" BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="Transparent"
+                                    CornerRadius="6" Padding="{TemplateBinding Padding}"
+                                    BorderThickness="1" BorderBrush="#EF4444">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#20EF4444" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </DockPanel>
+        </StackPanel>
+    </Border>
 </Window>
