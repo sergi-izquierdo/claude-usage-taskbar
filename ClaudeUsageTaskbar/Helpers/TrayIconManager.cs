@@ -68,12 +68,15 @@ public class TrayIconManager : IDisposable
         };
 
         // Initial icon
-        UpdateIcon(0, 0);
+        UpdateIcon(new UsageSnapshot());
     }
 
-    public void UpdateIcon(int sessionPercent, int dailyPercent)
+    public void UpdateIcon(UsageSnapshot snapshot)
     {
-        var level = UsageSnapshot.GetUsageLevel(sessionPercent / 100.0);
+        var sessionPercent = (int)(snapshot.SessionUtilization * 100);
+        var dailyPercent = (int)(snapshot.DailyUtilization * 100);
+
+        var level = UsageSnapshot.GetUsageLevel(snapshot.SessionUtilization);
         var color = level switch
         {
             UsageLevel.Green => DrawColor.FromArgb(76, 195, 138),   // #4CC38A
@@ -83,7 +86,26 @@ public class TrayIconManager : IDisposable
         };
 
         ReplaceIcon(CreateGaugeHIcon(sessionPercent, color));
-        _notifyIcon.Text = $"Claude Usage\nSession: {sessionPercent}%\nWeekly: {dailyPercent}%";
+
+        var sessionSuffix = FormatResetSuffix(snapshot.SessionResetAt);
+        var weeklySuffix = FormatResetSuffix(snapshot.DailyResetAt);
+        _notifyIcon.Text =
+            $"Claude Usage\nSession: {sessionPercent}%{sessionSuffix}\nWeekly: {dailyPercent}%{weeklySuffix}";
+    }
+
+    private static string FormatResetSuffix(DateTimeOffset? resetAt)
+    {
+        if (resetAt == null) return "";
+        var remaining = resetAt.Value - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero) return " (resetting)";
+        return $" ({FormatRemaining(remaining)})";
+    }
+
+    private static string FormatRemaining(TimeSpan ts)
+    {
+        if (ts.TotalDays >= 1) return $"{(int)ts.TotalDays}d {ts.Hours}h";
+        if (ts.TotalHours >= 1) return $"{(int)ts.TotalHours}h {ts.Minutes}m";
+        return $"{ts.Minutes}m";
     }
 
     public void ShowAlert(string title, string message, bool isError = false)

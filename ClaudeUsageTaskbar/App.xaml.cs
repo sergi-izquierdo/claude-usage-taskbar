@@ -77,7 +77,7 @@ public partial class App : Application
         _tray.OnQuit += () => Dispatcher.Invoke(Shutdown);
 
         if (cached != null)
-            _tray.UpdateIcon((int)(cached.SessionUtilization * 100), (int)(cached.DailyUtilization * 100));
+            _tray.UpdateIcon(cached);
 
         Log($"Tray icon shown. HasSession={_sessionManager.HasSession}");
 
@@ -334,9 +334,7 @@ public partial class App : Application
                 _flyoutVm.Update(result.Snapshot);
                 _usageCache.Save(result.Snapshot);
                 _flyoutVm.LoadHistory(_usageCache.GetHistory());
-                _tray.UpdateIcon(
-                    (int)(result.Snapshot.SessionUtilization * 100),
-                    (int)(result.Snapshot.DailyUtilization * 100));
+                _tray.UpdateIcon(result.Snapshot);
 
                 // Check usage alert thresholds
                 var alertSettings = _settingsService.Load();

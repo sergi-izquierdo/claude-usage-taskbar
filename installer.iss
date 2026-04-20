@@ -1,7 +1,7 @@
-; Inno Setup Script for Claude Usage Taskbar v1.0.0
+; Inno Setup Script for Claude Usage Taskbar v1.1.0
 
 #define MyAppName "Claude Usage Taskbar"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Sergi Izquierdo"
 #define MyAppExeName "ClaudeUsageTaskbar.exe"
 #define MyAppURL "https://github.com/sergi-izquierdo/claude-usage-taskbar"
