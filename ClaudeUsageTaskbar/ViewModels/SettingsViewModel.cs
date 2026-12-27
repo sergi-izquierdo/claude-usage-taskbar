@@ -2,9 +2,9 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ClaudeUsageTaskbar.Helpers;
 using ClaudeUsageTaskbar.Models;
 using ClaudeUsageTaskbar.Services;
-using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace ClaudeUsageTaskbar.ViewModels;
@@ -28,6 +28,10 @@ public partial class SettingsViewModel : ObservableObject
         _settingsService = settingsService;
         _settings = settingsService.Load();
 
+        // The registry is the source of truth: the installer can enable autostart
+        // without this setting ever being toggled.
+        _settings.StartOnLogin = StartupRegistration.IsEnabled();
+
         AppVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.1.0";
 
         RefreshMonitors();
@@ -37,7 +41,7 @@ public partial class SettingsViewModel : ObservableObject
     public bool StartOnLogin
     {
         get => _settings.StartOnLogin;
-        set { _settings.StartOnLogin = value; OnPropertyChanged(); Save(); UpdateStartOnLogin(value); }
+        set { _settings.StartOnLogin = value; OnPropertyChanged(); Save(); StartupRegistration.SetEnabled(value); }
     }
 
     public bool AlwaysOnTop
@@ -119,26 +123,6 @@ public partial class SettingsViewModel : ObservableObject
         PollIntervals.Add(new PollIntervalItem { Seconds = 60, Label = "Every 1 min" });
         PollIntervals.Add(new PollIntervalItem { Seconds = 120, Label = "Every 2 min" });
         PollIntervals.Add(new PollIntervalItem { Seconds = 300, Label = "Every 5 min" });
-    }
-
-    private static void UpdateStartOnLogin(bool enabled)
-    {
-        const string keyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string valueName = "ClaudeUsageTaskbar";
-
-        using var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true);
-        if (key == null) return;
-
-        if (enabled)
-        {
-            var exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-            if (exePath != null)
-                key.SetValue(valueName, $"\"{exePath}\"");
-        }
-        else
-        {
-            key.DeleteValue(valueName, throwOnMissingValue: false);
-        }
     }
 }
 

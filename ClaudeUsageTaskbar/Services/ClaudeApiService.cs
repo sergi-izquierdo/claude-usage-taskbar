@@ -16,6 +16,12 @@ public class UsageFetchResult
     public string? Error { get; init; }
 }
 
+/// <summary>
+/// Plain HttpClient implementation. Cloudflare usually blocks it in practice
+/// (see BrowserApiService, which the app uses), but it is kept as a testable
+/// reference for the response mapping. It deliberately doesn't write to the
+/// app log: the tests exercise it and must not touch the user's real log.
+/// </summary>
 public class ClaudeApiService
 {
     private const string BaseUrl = "https://claude.ai";
@@ -53,21 +59,8 @@ public class ClaudeApiService
             if (data == null)
                 return new UsageFetchResult { Error = "Empty response" };
 
-            var snapshot = new UsageSnapshot
-            {
-                SessionUtilization = (data.FiveHour?.Utilization ?? 0) / 100.0,
-                DailyUtilization = (data.SevenDay?.Utilization ?? 0) / 100.0,
-                SessionResetAt = ParseTimestamp(data.FiveHour?.ResetsAt),
-                DailyResetAt = ParseTimestamp(data.SevenDay?.ResetsAt),
-                TierName = data.TierName,
-                Timestamp = DateTimeOffset.UtcNow,
-            };
-
+            var snapshot = UsageSnapshot.FromResponse(data, DateTimeOffset.UtcNow);
             return new UsageFetchResult { IsSuccess = true, Snapshot = snapshot };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new UsageFetchResult { Error = ex.Message };
         }
         catch (Exception ex)
         {
@@ -87,34 +80,13 @@ public class ClaudeApiService
 
             var response = await _http.SendAsync(request);
             var json = await response.Content.ReadAsStringAsync();
-            System.Diagnostics.Debug.WriteLine($"[API] /api/organizations status={response.StatusCode} body={json[..Math.Min(500, json.Length)]}");
-            LogToFile($"/api/organizations status={response.StatusCode} body={json[..Math.Min(500, json.Length)]}");
 
             response.EnsureSuccessStatusCode();
             return JsonSerializer.Deserialize<List<ClaudeOrganization>>(json);
         }
-        catch (Exception ex)
+        catch
         {
-            LogToFile($"/api/organizations EXCEPTION: {ex.Message}");
             return null;
         }
-    }
-
-    private static void LogToFile(string msg)
-    {
-        try
-        {
-            var path = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "claude-usage-taskbar", "debug.log");
-            System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] [API] {msg}\n");
-        }
-        catch { }
-    }
-
-    private static DateTimeOffset? ParseTimestamp(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return null;
-        return DateTimeOffset.TryParse(value, out var result) ? result : null;
     }
 }

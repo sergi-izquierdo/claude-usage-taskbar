@@ -19,6 +19,7 @@
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
             <converters:UsageColorConverter x:Key="UsageColor" />
             <converters:EnumToBoolConverter x:Key="EnumToBoolConverter" />
+            <converters:FractionToStarConverter x:Key="FractionToStar" />
 
             <!-- Header button style -->
         <Style x:Key="HeaderBtn" TargetType="Button">
@@ -79,6 +80,56 @@
             <Setter Property="FontWeight" Value="Medium" />
         </Style>
 
+        <!-- Small caption that collapses when it has no text -->
+        <Style x:Key="CaptionText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Pace marker drawn over a usage bar -->
+        <Style x:Key="PaceMarker" TargetType="Rectangle">
+            <Setter Property="Width" Value="2" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="RadiusX" Value="1" />
+            <Setter Property="RadiusY" Value="1" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Margin" Value="-1,0,0,0" />
+            <Setter Property="Fill" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Opacity" Value="0.8" />
+        </Style>
+
+        <!-- Accent pill button -->
+        <Style x:Key="PillBtn" TargetType="Button">
+            <Setter Property="Background" Value="#7C3AED" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#6D28D9" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Chart range pill button -->
         <Style x:Key="ChartRangeBtn" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
@@ -137,9 +188,24 @@
                     </Ellipse>
                     <TextBlock Text="Claude Usage" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding LastUpdatedText}" FontSize="10" Margin="8,1,0,0"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsStale}" Value="True">
+                                        <Setter Property="Foreground" Value="#EAB308" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right"
                             HorizontalAlignment="Right">
+                    <Button Content="&#x21BB;" Style="{StaticResource HeaderBtn}"
+                            Command="{Binding RefreshCommand}" ToolTip="Refresh now" />
                     <Button Content="&#x2699;" Style="{StaticResource HeaderBtn}"
                             Command="{Binding OpenSettingsCommand}" ToolTip="Settings" />
                     <Button x:Name="ExpandBtn" Content="&#x2195;" Style="{StaticResource HeaderBtn}"
@@ -149,31 +215,102 @@
                 </StackPanel>
             </DockPanel>
 
+            <!-- Session expired banner -->
+            <Border Visibility="{Binding LoginRequired, Converter={StaticResource BoolToVis}}"
+                    Background="#26EF4444" CornerRadius="6" Padding="10,6" Margin="0,0,0,10">
+                <DockPanel>
+                    <Button Content="Log in" DockPanel.Dock="Right" Style="{StaticResource PillBtn}"
+                            Command="{Binding ReLoginCommand}" Margin="8,0,0,0" />
+                    <TextBlock Text="Session expired. Log in again to resume updates."
+                               FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DockPanel>
+            </Border>
+
             <!-- ===== COMPACT VIEW (always visible) ===== -->
 
-            <!-- Session row -->
-            <DockPanel Margin="0,0,0,4">
+            <!-- Session row (hidden when the plan has no 5-hour limit) -->
+            <DockPanel Margin="0,0,0,4"
+                       Visibility="{Binding HasSessionLimit, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="SESSION" Style="{StaticResource SectionLabel}" Width="62" />
                 <TextBlock Text="{Binding SessionPercent, StringFormat={}{0}%}"
                            Style="{StaticResource PercentValue}" DockPanel.Dock="Right"
                            Width="40" />
-                <ProgressBar Value="{Binding SessionPercent}"
-                             Foreground="{Binding SessionUtilization, Converter={StaticResource UsageColor}}"
-                             Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
-                             Margin="6,0" VerticalAlignment="Center" />
+                <Grid Margin="6,0" VerticalAlignment="Center" Background="Transparent"
+                      ToolTip="{Binding SessionPaceTooltip}">
+                    <ProgressBar Value="{Binding SessionPercent, Mode=OneWay}"
+                                 Foreground="{Binding SessionUtilization, Converter={StaticResource UsageColor}}"
+                                 Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                 VerticalAlignment="Center" />
+                    <Grid IsHitTestVisible="False"
+                          Visibility="{Binding HasSessionPace, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding SessionPaceFraction, Converter={StaticResource FractionToStar}}" />
+                            <ColumnDefinition Width="{Binding SessionPaceFraction, Converter={StaticResource FractionToStar}, ConverterParameter=remainder}" />
+                        </Grid.ColumnDefinitions>
+                        <Rectangle Grid.Column="1" Style="{StaticResource PaceMarker}" />
+                    </Grid>
+                </Grid>
             </DockPanel>
 
-            <!-- Weekly row -->
-            <DockPanel Margin="0,4,0,0">
+            <!-- Weekly row (hidden when the plan has no weekly limit) -->
+            <DockPanel Margin="0,4,0,0"
+                       Visibility="{Binding HasWeeklyLimit, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="WEEKLY" Style="{StaticResource SectionLabel}" Width="62" />
                 <TextBlock Text="{Binding WeeklyPercent, StringFormat={}{0}%}"
                            Style="{StaticResource PercentValue}" DockPanel.Dock="Right"
                            Width="40" />
-                <ProgressBar Value="{Binding WeeklyPercent}"
-                             Foreground="{Binding WeeklyUtilization, Converter={StaticResource UsageColor}}"
-                             Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
-                             Margin="6,0" VerticalAlignment="Center" />
+                <Grid Margin="6,0" VerticalAlignment="Center" Background="Transparent"
+                      ToolTip="{Binding WeeklyPaceTooltip}">
+                    <ProgressBar Value="{Binding WeeklyPercent, Mode=OneWay}"
+                                 Foreground="{Binding WeeklyUtilization, Converter={StaticResource UsageColor}}"
+                                 Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                 VerticalAlignment="Center" />
+                    <Grid IsHitTestVisible="False"
+                          Visibility="{Binding HasWeeklyPace, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding WeeklyPaceFraction, Converter={StaticResource FractionToStar}}" />
+                            <ColumnDefinition Width="{Binding WeeklyPaceFraction, Converter={StaticResource FractionToStar}, ConverterParameter=remainder}" />
+                        </Grid.ColumnDefinitions>
+                        <Rectangle Grid.Column="1" Style="{StaticResource PaceMarker}" />
+                    </Grid>
+                </Grid>
             </DockPanel>
+
+            <!-- Model-scoped limits (e.g. the weekly Fable allowance), one bar each -->
+            <ItemsControl ItemsSource="{Binding ScopedLimits}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Text="{Binding Label}" Style="{StaticResource SectionLabel}" Width="62"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                            <TextBlock Text="{Binding Percent, StringFormat={}{0}%}"
+                                       Style="{StaticResource PercentValue}" DockPanel.Dock="Right"
+                                       Width="40" />
+                            <Grid Margin="6,0" VerticalAlignment="Center" Background="Transparent"
+                                  ToolTip="{Binding Tooltip}">
+                                <ProgressBar Value="{Binding Percent, Mode=OneWay}"
+                                             Foreground="{Binding Utilization, Converter={StaticResource UsageColor}}"
+                                             Height="10" Maximum="100" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                             VerticalAlignment="Center" />
+                                <Grid IsHitTestVisible="False"
+                                      Visibility="{Binding HasPace, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="{Binding PaceFraction, Converter={StaticResource FractionToStar}}" />
+                                        <ColumnDefinition Width="{Binding PaceFraction, Converter={StaticResource FractionToStar}, ConverterParameter=remainder}" />
+                                    </Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="1" Style="{StaticResource PaceMarker}" />
+                                </Grid>
+                            </Grid>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Which limit doesn't apply, so a missing row isn't a mystery -->
+            <TextBlock Text="{Binding LimitNote}" FontSize="10" Margin="0,8,0,0"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                       Visibility="{Binding HasLimitNote, Converter={StaticResource BoolToVis}}" />
 
             <!-- ===== EXPANDED VIEW ===== -->
             <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
@@ -185,11 +322,11 @@
                 <!-- Detail grid headers -->
                 <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="72" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="60" />
+                        <ColumnDefinition Width="76" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="1" Style="{StaticResource DetailLabel}"
                                Text="USED" HorizontalAlignment="Left" Margin="4,0,0,0" />
@@ -199,13 +336,14 @@
                 </Grid>
 
                 <!-- Session detail row -->
-                <Grid Margin="0,0,0,8">
+                <Grid Margin="0,0,0,8"
+                      Visibility="{Binding HasSessionLimit, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="72" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="60" />
+                        <ColumnDefinition Width="76" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="SESSION" FontSize="11"
                                FontWeight="SemiBold" Foreground="#8B5CF6"
@@ -223,13 +361,14 @@
                 </Grid>
 
                 <!-- Weekly detail row -->
-                <Grid Margin="0,0,0,12">
+                <Grid Margin="0,0,0,8"
+                      Visibility="{Binding HasWeeklyLimit, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="72" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="60" />
+                        <ColumnDefinition Width="76" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="WEEKLY" FontSize="11"
                                FontWeight="SemiBold" Foreground="#A78BFA"
@@ -246,7 +385,50 @@
                                Style="{StaticResource DetailValue}" />
                 </Grid>
 
-                <!-- Chart header with range selector -->
+                <!-- Scoped limit detail rows (same columns) -->
+                <ItemsControl ItemsSource="{Binding ScopedLimits}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="70" />
+                                    <ColumnDefinition Width="76" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11"
+                                           FontWeight="SemiBold" Foreground="#C084FC"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Style="{StaticResource DetailValue}"
+                                           HorizontalAlignment="Left" Margin="4,0,0,0">
+                                    <Run Text="{Binding Percent, Mode=OneWay}" /><Run Text="%" />
+                                </TextBlock>
+                                <TextBlock Grid.Column="2" Text="{Binding ElapsedText}"
+                                           Style="{StaticResource DetailValue}" />
+                                <TextBlock Grid.Column="3" Text="{Binding ResetText}"
+                                           Style="{StaticResource DetailValue}" />
+                                <TextBlock Grid.Column="4" Text="{Binding ResetsAtText}"
+                                           Style="{StaticResource DetailValue}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Pace projections ("at this pace, ~84% by reset") -->
+                <StackPanel Margin="0,0,0,10">
+                    <TextBlock Text="{Binding SessionProjection}" Style="{StaticResource CaptionText}" />
+                    <TextBlock Text="{Binding WeeklyProjection}" Style="{StaticResource CaptionText}" />
+                    <ItemsControl ItemsSource="{Binding ScopedLimits}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Projection}" Style="{StaticResource CaptionText}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Chart header: legend + range selector -->
                 <DockPanel Margin="0,0,0,4">
                     <TextBlock Text="History" FontSize="10"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
@@ -268,6 +450,20 @@
                                      IsChecked="{Binding SelectedChartRange,
                                                  Converter={StaticResource EnumToBoolConverter},
                                                  ConverterParameter={x:Static models:ChartRange.Week}}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal"
+                                    Visibility="{Binding HasSessionLimit, Converter={StaticResource BoolToVis}}">
+                            <Rectangle Width="10" Height="2" Fill="#8B5CF6" VerticalAlignment="Center" />
+                            <TextBlock Text="Session" FontSize="10" Margin="4,0,10,0"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal"
+                                    Visibility="{Binding HasWeeklyLimit, Converter={StaticResource BoolToVis}}">
+                            <Rectangle Width="10" Height="2" Fill="#A78BFA" VerticalAlignment="Center" />
+                            <TextBlock Text="Weekly" FontSize="10" Margin="4,0,0,0"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        </StackPanel>
                     </StackPanel>
                 </DockPanel>
                 <Border Background="{DynamicResource ControlFillColorDefaultBrush}" CornerRadius="6" Padding="4">

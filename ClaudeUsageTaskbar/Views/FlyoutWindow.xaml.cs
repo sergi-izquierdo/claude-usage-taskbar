@@ -1,9 +1,7 @@
-using System.Collections.Specialized;
+using System;
 using System.ComponentModel;
-using System.Linq;
 using System.Windows;
 using System.Windows.Input;
-using ClaudeUsageTaskbar.Models;
 using ClaudeUsageTaskbar.ViewModels;
 
 namespace ClaudeUsageTaskbar.Views;
@@ -34,10 +32,10 @@ public partial class FlyoutWindow : Window
     }
 
     /// <summary>Called by App when the window needs repositioning (e.g. after expand/collapse).</summary>
-    public System.Action? RequestReposition { get; set; }
+    public Action? RequestReposition { get; set; }
 
     /// <summary>Called by App on first content-rendered paint, so position is accurate.</summary>
-    public System.Action? RequestInitialPosition { get; set; }
+    public Action? RequestInitialPosition { get; set; }
 
     private FlyoutViewModel? _subscribedVm;
 
@@ -48,69 +46,81 @@ public partial class FlyoutWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) Hide();
+            else if (e.Key == Key.F5) _subscribedVm?.RefreshCommand.Execute(null);
         };
 
         DataContextChanged += OnDataContextChanged;
-        Closed += OnWindowClosed;
+        Closed += (_, _) => Unsubscribe();
         ContentRendered += (_, _) => RequestInitialPosition?.Invoke();
+
+        // Redraw on show: the theme may have changed while hidden, and updates
+        // that arrived while hidden were skipped.
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true) UpdateChart();
+        };
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        // Unsubscribe from old VM
         Unsubscribe();
 
         if (e.NewValue is FlyoutViewModel vm)
         {
             _subscribedVm = vm;
-            vm.ChartHistory.CollectionChanged += OnChartHistoryChanged;
+            vm.HistoryChanged += UpdateChart;
             vm.PropertyChanged += OnVmPropertyChanged;
-            UpdateChart(vm);
+            UpdateChart();
         }
-    }
-
-    private void OnWindowClosed(object? sender, System.EventArgs e)
-    {
-        Unsubscribe();
     }
 
     private void Unsubscribe()
     {
         if (_subscribedVm != null)
         {
-            _subscribedVm.ChartHistory.CollectionChanged -= OnChartHistoryChanged;
+            _subscribedVm.HistoryChanged -= UpdateChart;
             _subscribedVm.PropertyChanged -= OnVmPropertyChanged;
             _subscribedVm = null;
         }
     }
 
-    private void OnChartHistoryChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (DataContext is FlyoutViewModel vm)
-            UpdateChart(vm);
-    }
-
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FlyoutViewModel.IsExpanded))
+        switch (e.PropertyName)
         {
-            // After layout updates, reposition so the flyout grows upward
-            Dispatcher.InvokeAsync(() => RequestReposition?.Invoke(),
-                System.Windows.Threading.DispatcherPriority.Loaded);
-        }
-        if (e.PropertyName == nameof(FlyoutViewModel.SelectedChartRange))
-        {
-            if (DataContext is FlyoutViewModel vm)
-                UpdateChart(vm);
+            case nameof(FlyoutViewModel.IsExpanded):
+                // After layout updates, reposition so the flyout grows upward
+                Dispatcher.InvokeAsync(() => RequestReposition?.Invoke(),
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+                UpdateChart();
+                break;
+            case nameof(FlyoutViewModel.HasSessionLimit):
+            case nameof(FlyoutViewModel.HasWeeklyLimit):
+            case nameof(FlyoutViewModel.LoginRequired):
+            case nameof(FlyoutViewModel.HasLimitNote):
+            case nameof(FlyoutViewModel.HasScopedLimits):
+                // Rows appearing/disappearing change the height; keep the bottom anchored.
+                Dispatcher.InvokeAsync(() => RequestReposition?.Invoke(),
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+                UpdateChart();
+                break;
+            case nameof(FlyoutViewModel.SelectedChartRange):
+                UpdateChart();
+                break;
         }
     }
 
-    private void UpdateChart(FlyoutViewModel vm)
+    private void UpdateChart()
     {
-        Chart.SetData(vm.GetFilteredHistory());
+        // The chart is only visible when expanded; skip the work otherwise.
+        if (_subscribedVm is not { IsExpanded: true } vm || !IsVisible) return;
+
+        var now = DateTimeOffset.UtcNow;
+        Chart.SetData(vm.GetFilteredHistory(now), vm.ChartStart(now), now,
+            showSession: vm.HasSessionLimit, showWeekly: vm.HasWeeklyLimit);
     }
 
-    private void OnDeactivated(object? sender, System.EventArgs e)
+    private void OnDeactivated(object? sender, EventArgs e)
     {
         if (!AlwaysOnTop)
             Hide();

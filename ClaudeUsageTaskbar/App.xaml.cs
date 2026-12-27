@@ -1,19 +1,28 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using ClaudeUsageTaskbar.Helpers;
 using ClaudeUsageTaskbar.Models;
 using ClaudeUsageTaskbar.Services;
 using ClaudeUsageTaskbar.ViewModels;
 using ClaudeUsageTaskbar.Views;
+using Microsoft.Win32;
 
 namespace ClaudeUsageTaskbar;
 
 public partial class App : Application
 {
+    private const string MutexName = @"Local\ClaudeUsageTaskbar_SingleInstance";
+    private const string ShowFlyoutEventName = @"Local\ClaudeUsageTaskbar_ShowFlyout";
+    private const string UsagePageUrl = "https://claude.ai/settings/usage";
+
     private static Mutex? _mutex;
+    private EventWaitHandle? _showFlyoutEvent;
+    private RegisteredWaitHandle? _showFlyoutWait;
 
     private readonly SettingsService _settingsService = new();
     private readonly SessionManager _sessionManager = new();
@@ -25,10 +34,15 @@ public partial class App : Application
     private FlyoutWindow? _flyout;
     private DateTime _lastFlyoutHide = DateTime.MinValue;
     private CancellationTokenSource _pollCts = new();
+    private readonly SemaphoreSlim _pollGate = new(1, 1);
+    private DispatcherTimer? _uiTimer;
+    private bool _loginRequired;
+    private UsageSnapshot? _lastLoggedSnapshot;
 
     // Track last alert level to avoid repeated notifications (0=none, 1=orange, 2=red)
     private int _lastSessionAlertLevel;
     private int _lastWeeklyAlertLevel;
+    private readonly System.Collections.Generic.Dictionary<string, int> _lastScopedAlertLevels = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,16 +50,31 @@ public partial class App : Application
 
         // Single-instance check. Local\ prefix scopes to current session so
         // multiple users on the same machine don't collide.
-        _mutex = new Mutex(true, @"Local\ClaudeUsageTaskbar_SingleInstance", out bool isNew);
+        _mutex = new Mutex(true, MutexName, out bool isNew);
         if (!isNew)
         {
             _mutex.Dispose();
             _mutex = null;
-            MessageBox.Show("Claude Usage Taskbar is already running.", "Already Running",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+
+            // Launching again (Start menu, desktop shortcut) just opens the
+            // running instance's flyout instead of showing an error dialog.
+            if (EventWaitHandle.TryOpenExisting(ShowFlyoutEventName, out var showEvent))
+            {
+                showEvent.Set();
+                showEvent.Dispose();
+            }
+            else
+            {
+                MessageBox.Show("Claude Usage Taskbar is already running.", "Already Running",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
             Shutdown();
             return;
         }
+
+        _showFlyoutEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowFlyoutEventName);
+        _showFlyoutWait = ThreadPool.RegisterWaitForSingleObject(_showFlyoutEvent,
+            (_, _) => Dispatcher.BeginInvoke(ShowFlyout), null, Timeout.Infinite, executeOnlyOnce: false);
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
@@ -58,10 +87,12 @@ public partial class App : Application
         });
 
         // Flyout view model
-        _flyoutVm = new FlyoutViewModel();
-        _flyoutVm.RequestReLogin = () => { _sessionManager.Clear(); ShowLogin(); };
+        _flyoutVm = new FlyoutViewModel { StaleAfter = StaleThreshold(settings.PollIntervalSeconds) };
+        _flyoutVm.RequestReLogin = ReLogin;
         _flyoutVm.RequestSettings = () => ShowSettings();
         _flyoutVm.RequestQuit = () => Shutdown();
+        _flyoutVm.RequestRefresh = RefreshNow;
+        _flyoutVm.RequestOpenUsagePage = OpenUsagePage;
 
         // Load cached data
         var cached = _usageCache.GetLatest();
@@ -72,14 +103,26 @@ public partial class App : Application
         // System tray icon
         _tray = new TrayIconManager();
         _tray.OnClick += ToggleFlyout;
-        _tray.OnReLogin += () => { _sessionManager.Clear(); ShowLogin(); };
+        _tray.OnRefresh += RefreshNow;
+        _tray.OnOpenUsagePage += OpenUsagePage;
+        _tray.OnReLogin += ReLogin;
         _tray.OnSettings += () => Dispatcher.Invoke(ShowSettings);
         _tray.OnQuit += () => Dispatcher.Invoke(Shutdown);
 
         if (cached != null)
-            _tray.UpdateIcon(cached);
+            _tray.Update(cached, _flyoutVm.IsStale, _flyoutVm.LastSuccessAt);
 
-        Log($"Tray icon shown. HasSession={_sessionManager.HasSession}");
+        // Keeps countdowns, "updated Xm ago" and the stale indicator current
+        // between polls (with a 5 min poll interval they used to lag that long).
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _uiTimer.Tick += (_, _) => RefreshTimeDependentUi();
+        _uiTimer.Start();
+
+        // After sleep/hibernate the data is hours old; refresh as soon as the
+        // network is likely back instead of waiting for the next poll.
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        AppLog.Write($"Started v{typeof(App).Assembly.GetName().Version?.ToString(3)}. HasSession={_sessionManager.HasSession}");
 
         // If always-on-top, show flyout immediately
         if (settings.AlwaysOnTop)
@@ -88,15 +131,31 @@ public partial class App : Application
         // Check session and start polling or show login
         if (_sessionManager.HasSession)
         {
-            Log("Starting polling with saved session");
             _ = InitBrowserApiAndStartPolling();
         }
         else
         {
-            _tray.SetLoginRequired();
-            Log("No session, showing login");
+            SetLoginRequired();
+            AppLog.Write("No session, showing login");
             ShowLogin();
         }
+    }
+
+    private static TimeSpan StaleThreshold(int pollIntervalSeconds) =>
+        TimeSpan.FromSeconds(Math.Max(300, pollIntervalSeconds * 3));
+
+    private void RefreshTimeDependentUi()
+    {
+        _flyoutVm.Tick(DateTimeOffset.UtcNow);
+        if (!_loginRequired && _flyoutVm.LastSnapshot != null)
+            _tray.Update(_flyoutVm.LastSnapshot, _flyoutVm.IsStale, _flyoutVm.LastSuccessAt);
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+        AppLog.Write("Resumed from sleep; refreshing shortly");
+        _ = Task.Delay(TimeSpan.FromSeconds(10)).ContinueWith(_ => RefreshNow(), TaskScheduler.Default);
     }
 
     private void ToggleFlyout()
@@ -131,6 +190,7 @@ public partial class App : Application
         {
             var settings = _settingsService.Load();
             _flyoutVm.IsExpanded = !settings.CompactMode;
+            _flyoutVm.Tick(DateTimeOffset.UtcNow);
             var monitorIdx = settings.MonitorIndex;
 
             if (_flyout == null)
@@ -172,7 +232,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            Log($"ShowFlyout CRASH: {ex}");
+            AppLog.Write($"ShowFlyout CRASH: {ex}");
             _flyout = null;
         }
     }
@@ -221,11 +281,20 @@ public partial class App : Application
         }
     }
 
+    private void ReLogin()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _sessionManager.Clear();
+            ShowLogin();
+        });
+    }
+
     private void ShowLogin()
     {
         var login = new LoginWindow();
         var result = login.ShowDialog();
-        Log($"LoginWindow result={result}, cookie={login.CapturedSessionCookie?.Substring(0, Math.Min(10, login.CapturedSessionCookie?.Length ?? 0))}...");
+        AppLog.Write($"LoginWindow result={result}, captured={login.CapturedSessionCookie != null}");
         if (result == true && login.CapturedSessionCookie != null)
         {
             _ = CompleteLogin(login.CapturedSessionCookie);
@@ -234,8 +303,6 @@ public partial class App : Application
 
     private async Task CompleteLogin(string cookie)
     {
-        Log($"CompleteLogin called, cookie length={cookie.Length}");
-
         await InitBrowserApi();
         if (_browserApi == null)
         {
@@ -245,7 +312,7 @@ public partial class App : Application
         }
 
         var orgs = await _browserApi.FetchOrganizationsAsync();
-        Log($"FetchOrganizations result: {orgs?.Count ?? -1} orgs");
+        AppLog.Write($"FetchOrganizations result: {orgs?.Count ?? -1} orgs");
         if (orgs == null || orgs.Count == 0)
         {
             MessageBox.Show("Could not fetch organization info. Please try again.",
@@ -253,11 +320,8 @@ public partial class App : Application
             return;
         }
 
-        for (int i = 0; i < orgs.Count; i++)
-            Log($"  org[{i}]: id={orgs[i].Id}, name={orgs[i].Name}");
-
         var org = orgs.Count > 1 ? orgs.FirstOrDefault(o => !string.IsNullOrEmpty(o.Name)) ?? orgs[0] : orgs[0];
-        Log($"Session saved: org={org.Name}, id={org.Id}");
+        AppLog.Write($"Session saved: org={org.Name}, id={org.Id}");
 
         _sessionManager.Save(new StoredSession
         {
@@ -267,6 +331,8 @@ public partial class App : Application
         });
 
         _flyoutVm.OrgName = org.Name;
+        _loginRequired = false;
+        _flyoutVm.LoginRequired = false;
         StartPolling();
     }
 
@@ -275,14 +341,14 @@ public partial class App : Application
         if (_browserApi != null) return;
         try
         {
-            Log("Initializing BrowserApiService...");
+            AppLog.Write("Initializing BrowserApiService...");
             _browserApi = new BrowserApiService();
             await _browserApi.InitializeAsync();
-            Log("BrowserApiService ready");
+            AppLog.Write("BrowserApiService ready");
         }
         catch (Exception ex)
         {
-            Log($"BrowserApiService init failed: {ex.Message}");
+            AppLog.Write($"BrowserApiService init failed: {ex.Message}");
             _browserApi = null;
         }
     }
@@ -298,25 +364,48 @@ public partial class App : Application
         _pollCts.Cancel();
         _pollCts = new CancellationTokenSource();
         var token = _pollCts.Token;
-        var settings = _settingsService.Load();
+        var interval = TimeSpan.FromSeconds(_settingsService.Load().PollIntervalSeconds);
+        _flyoutVm.StaleAfter = StaleThreshold((int)interval.TotalSeconds);
 
-        Log($"StartPolling: interval={settings.PollIntervalSeconds}s");
+        AppLog.Write($"StartPolling: interval={interval.TotalSeconds}s");
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested)
             {
-                try
-                {
-                    await PollOnce();
-                }
-                catch (Exception ex)
-                {
-                    Log($"PollOnce exception: {ex.Message}");
-                }
-                try { await Task.Delay(settings.PollIntervalSeconds * 1000, token); }
+                await PollGuarded();
+                try { await Task.Delay(interval, token); }
                 catch (TaskCanceledException) { break; }
             }
         }, token);
+    }
+
+    /// <summary>Manual refresh (tray menu, flyout button, F5, resume from sleep).</summary>
+    private void RefreshNow()
+    {
+        Dispatcher.BeginInvoke(() => _flyoutVm.IsRefreshing = true);
+        _ = Task.Run(async () =>
+        {
+            await PollGuarded();
+            await Dispatcher.BeginInvoke(() => _flyoutVm.IsRefreshing = false);
+        });
+    }
+
+    /// <summary>Runs one poll unless one is already in flight (timer and manual refresh can overlap).</summary>
+    private async Task PollGuarded()
+    {
+        if (!await _pollGate.WaitAsync(0)) return;
+        try
+        {
+            await PollOnce();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"PollOnce exception: {ex.Message}");
+        }
+        finally
+        {
+            _pollGate.Release();
+        }
     }
 
     private async Task PollOnce()
@@ -329,30 +418,56 @@ public partial class App : Application
         Dispatcher.Invoke(() =>
         {
             if (result.IsSuccess && result.Snapshot != null)
-            {
-                Log($"PollOnce: session={result.Snapshot.SessionUtilization:P0}, weekly={result.Snapshot.DailyUtilization:P0}");
-                _flyoutVm.Update(result.Snapshot);
-                _usageCache.Save(result.Snapshot);
-                _flyoutVm.LoadHistory(_usageCache.GetHistory());
-                _tray.UpdateIcon(result.Snapshot);
-
-                // Check usage alert thresholds
-                var alertSettings = _settingsService.Load();
-                if (alertSettings.UsageAlerts)
-                {
-                    var sessionPct = (int)(result.Snapshot.SessionUtilization * 100);
-                    var weeklyPct = (int)(result.Snapshot.DailyUtilization * 100);
-                    CheckAndAlert(sessionPct, alertSettings.WarnAtOrange, alertSettings.WarnAtRed,
-                        "Session", ref _lastSessionAlertLevel);
-                    CheckAndAlert(weeklyPct, alertSettings.WarnAtOrange, alertSettings.WarnAtRed,
-                        "Weekly", ref _lastWeeklyAlertLevel);
-                }
-            }
+                OnUsageFetched(result.Snapshot);
             else if (result.SessionExpired)
-            {
-                _tray.SetLoginRequired();
-            }
+                SetLoginRequired();
+            else
+                RefreshTimeDependentUi(); // may flip the UI to "offline"
         });
+    }
+
+    private void OnUsageFetched(UsageSnapshot snapshot)
+    {
+        // Log only when something changed (it used to log every poll).
+        if (_lastLoggedSnapshot == null || !_lastLoggedSnapshot.HasSameValuesAs(snapshot))
+        {
+            AppLog.Write($"Usage: session={(snapshot.HasSessionLimit ? $"{UsageSnapshot.ToPercent(snapshot.SessionUtilization)}%" : "n/a")}, " +
+                         $"weekly={(snapshot.HasWeeklyLimit ? $"{UsageSnapshot.ToPercent(snapshot.DailyUtilization)}%" : "n/a")}" +
+                         string.Concat(snapshot.ScopedLimits.Select(l => $", {l.Name}={UsageSnapshot.ToPercent(l.Utilization)}%")));
+            _lastLoggedSnapshot = snapshot;
+        }
+
+        _loginRequired = false;
+        _flyoutVm.Update(snapshot);
+        _usageCache.Save(snapshot);
+        _flyoutVm.LoadHistory(_usageCache.GetHistory());
+        _tray.Update(snapshot, _flyoutVm.IsStale, _flyoutVm.LastSuccessAt);
+
+        var alertSettings = _settingsService.Load();
+        if (!alertSettings.UsageAlerts) return;
+
+        if (snapshot.HasSessionLimit)
+            CheckAndAlert(UsageSnapshot.ToPercent(snapshot.SessionUtilization), alertSettings.WarnAtOrange,
+                alertSettings.WarnAtRed, "Session", ref _lastSessionAlertLevel);
+        if (snapshot.HasWeeklyLimit)
+            CheckAndAlert(UsageSnapshot.ToPercent(snapshot.DailyUtilization), alertSettings.WarnAtOrange,
+                alertSettings.WarnAtRed, "Weekly", ref _lastWeeklyAlertLevel);
+        foreach (var scoped in snapshot.ScopedLimits)
+        {
+            var level = _lastScopedAlertLevels.GetValueOrDefault(scoped.Name);
+            CheckAndAlert(UsageSnapshot.ToPercent(scoped.Utilization), alertSettings.WarnAtOrange,
+                alertSettings.WarnAtRed, scoped.Name, ref level);
+            _lastScopedAlertLevels[scoped.Name] = level;
+        }
+    }
+
+    private void SetLoginRequired()
+    {
+        if (!_loginRequired)
+            AppLog.Write("Session expired / login required");
+        _loginRequired = true;
+        _flyoutVm.LoginRequired = true;
+        _tray.SetLoginRequired();
     }
 
     private void CheckAndAlert(int currentPercent, int orangeThreshold, int redThreshold,
@@ -375,10 +490,22 @@ public partial class App : Application
         lastAlertLevel = newLevel;
     }
 
+    private static void OpenUsagePage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(UsagePageUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"OpenUsagePage failed: {ex.Message}");
+        }
+    }
+
     private void ShowSettings()
     {
         var vm = new SettingsViewModel(_settingsService);
-        vm.RequestLogOut = () => { _sessionManager.Clear(); ShowLogin(); };
+        vm.RequestLogOut = ReLogin;
         vm.RequestTestAlert = () =>
         {
             _tray.ShowAlert("Claude Usage Warning (Test)",
@@ -444,22 +571,13 @@ public partial class App : Application
         }
     }
 
-    private static void Log(string msg)
-    {
-        try
-        {
-            var path = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "claude-usage-taskbar", "debug.log");
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            System.IO.File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}\n");
-        }
-        catch { }
-    }
-
     protected override void OnExit(ExitEventArgs e)
     {
         _pollCts.Cancel();
+        _uiTimer?.Stop();
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _showFlyoutWait?.Unregister(null);
+        _showFlyoutEvent?.Dispose();
         _tray?.Dispose();
         _browserApi?.Dispose();
         try { _mutex?.ReleaseMutex(); } catch { }
